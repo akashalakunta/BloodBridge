@@ -1,0 +1,317 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+
+{% block extra_css %}
+<style>
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #7f1d1d 100%);
+    color: #fff;
+    border-radius: 16px;
+    padding: 2.5rem 2rem;
+    margin-bottom: 1.5rem;
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 2rem;
+    align-items: center;
+    box-shadow: var(--shadow-md);
+  }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    margin-bottom: 1rem;
+  }
+  .hero h1 {
+    font-size: 2.25rem;
+    line-height: 1.15;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-bottom: 0.9rem;
+  }
+  .hero p {
+    color: #cbd5e1;
+    font-size: 1rem;
+    margin-bottom: 1.4rem;
+    max-width: 560px;
+  }
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  .hero-stats {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: var(--radius);
+    padding: 1.25rem;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+  }
+  .hero-stat-num {
+    font-size: 1.75rem;
+    font-weight: 800;
+    color: #fff;
+  }
+  .hero-stat-lbl {
+    font-size: 0.78rem;
+    color: #cbd5e1;
+  }
+
+  .emergency-strip {
+    background: var(--crimson-soft);
+    border: 1px solid var(--crimson-border);
+    border-radius: var(--radius);
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.5rem;
+  }
+  .emergency-strip h2 {
+    font-size: 0.95rem;
+    color: var(--crimson-dark);
+    margin-bottom: 0.65rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .emergency-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 0.75rem;
+  }
+  .emergency-item {
+    background: #fff;
+    border: 1px solid var(--crimson-border);
+    border-radius: var(--radius-sm);
+    padding: 0.75rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .stock-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin-bottom: 1.5rem;
+  }
+  .stock-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+  .stock-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .stock-units {
+    font-size: 1.65rem;
+    font-weight: 800;
+  }
+
+  .compat-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.65rem;
+  }
+  .compat-btn {
+    padding: 0.45rem 0.78rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-muted);
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .compat-btn.active {
+    background: var(--crimson);
+    color: #fff;
+    border-color: var(--crimson);
+  }
+  .compat-result {
+    margin-top: 1rem;
+    padding: 0.9rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+  }
+
+  @media (max-width: 900px) {
+    .hero {
+      grid-template-columns: 1fr;
+    }
+    .stock-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div>
+    <span class="hero-badge">Centralized Blood Bank &amp; Emergency Network</span>
+    <h1>Connecting Donors, Hospitals &amp; Blood Banks in Real Time</h1>
+    <p>
+      BloodBridge eliminates manual coordination delays with live blood inventory tracking,
+      instant blood-type compatibility matching, and automated emergency alerts powered by AWS.
+    </p>
+    <div class="hero-actions">
+      {% if auth_user %}
+        <a href="{{ url_for('dashboard') }}" class="btn btn-primary">Open My Dashboard</a>
+        <a href="{{ url_for('requests_page') }}" class="btn btn-outline" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.28);">View Emergency Requests</a>
+      {% else %}
+        <a href="{{ url_for('register') }}" class="btn btn-primary">Become a Donor / Request Blood</a>
+        <a href="{{ url_for('login') }}" class="btn btn-outline" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.28);">Sign In</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="hero-stats">
+    <div>
+      <div class="hero-stat-num">{{ inv_summary.total_units }}</div>
+      <div class="hero-stat-lbl">Available Blood Units</div>
+    </div>
+    <div>
+      <div class="hero-stat-num">{{ available_donors }} / {{ total_donors }}</div>
+      <div class="hero-stat-lbl">Ready Donors</div>
+    </div>
+    <div>
+      <div class="hero-stat-num">{{ active_emergencies | length }}</div>
+      <div class="hero-stat-lbl">Active Urgent Requests</div>
+    </div>
+    <div>
+      <div class="hero-stat-num">{{ fulfilled_count }}</div>
+      <div class="hero-stat-lbl">Requests Fulfilled</div>
+    </div>
+  </div>
+</section>
+
+{% if active_emergencies %}
+<section class="emergency-strip">
+  <h2>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L1 21h22L12 2zm1 14h-2v-2h2v2zm0-4h-2V8h2v4z"/></svg>
+    Active Emergency Blood Requirements
+  </h2>
+  <div class="emergency-list">
+    {% for req in active_emergencies %}
+      <div class="emergency-item">
+        <div>
+          <div style="font-weight:700;font-size:0.9rem;">{{ req.hospital_name }} &bull; {{ req.city }}</div>
+          <div class="muted">{{ req.units_requested }} units ({{ req.component_type }}) &bull; {{ req.urgency | upper }}</div>
+        </div>
+        <span class="blood-pill">{{ req.blood_group }}</span>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="mb-2">
+  <div class="page-header" style="margin-bottom:0.85rem;">
+    <div>
+      <h2 style="font-size:1.25rem;font-weight:800;">Live Blood Inventory Availability</h2>
+      <p>Real-time non-expired stock levels across all eight ABO/Rh blood groups.</p>
+    </div>
+    {% if auth_user %}
+      <a href="{{ url_for('inventory') }}" class="btn btn-outline btn-sm">Open Full Inventory</a>
+    {% endif %}
+  </div>
+
+  <div class="stock-grid">
+    {% for grp in inv_summary.ordered %}
+      <div class="stock-card">
+        <div class="stock-card-top">
+          <span class="blood-pill">{{ grp.blood_group }}</span>
+          <span class="badge badge-{{ grp.status }}">{{ grp.status | replace('_', ' ') }}</span>
+        </div>
+        <div class="stock-units">{{ grp.units_available }} <span class="muted" style="font-weight:600;">units</span></div>
+        <div class="muted">Min threshold: {{ grp.min_threshold }} &bull; {{ grp.batches }} batch(es)</div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="grid-2 mt-3">
+  <div class="card">
+    <div class="card-title">
+      <span>Interactive Blood Compatibility Explorer</span>
+      <span class="badge badge-info">RBC / Whole Blood</span>
+    </div>
+    <p class="muted">Select a blood group to see compatible donors and recipients immediately:</p>
+    <div class="compat-pills" id="compatSelector">
+      {% for bg in blood_groups %}
+        <button type="button" class="compat-btn {% if bg == 'O-' %}active{% endif %}" data-bg="{{ bg }}">{{ bg }}</button>
+      {% endfor %}
+    </div>
+    <div class="compat-result" id="compatOutput"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>Role-Based Access &amp; AWS Cloud Stack</span>
+      <span class="badge badge-active">Secure</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:0.75rem;">
+      <div>
+        <strong>Administrators:</strong> Manage blood unit batches, verify donations, assign compatible donors, fulfill emergency requests, and dispatch SNS broadcasts.
+      </div>
+      <div>
+        <strong>Donors:</strong> Maintain eligibility &amp; availability status, review 56-day cooldown windows, and pledge directly to matching urgent requests.
+      </div>
+      <div>
+        <strong>Recipients &amp; Hospitals:</strong> Check real-time compatible stock, submit prioritized requests, and track request fulfillment status.
+      </div>
+      <div class="muted" style="border-top:1px solid var(--border);padding-top:0.65rem;">
+        <strong>AWS Services:</strong> Amazon EC2 (Compute) &bull; Amazon DynamoDB (6 NoSQL Tables) &bull; Amazon SNS (Alerts) &bull; AWS IAM (Role-based Access)
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    var receiveMap = {{ compatibility_map | tojson }};
+    var donateMap = {{ donor_compatibility_map | tojson }};
+    var btns = document.querySelectorAll('.compat-btn');
+    var output = document.getElementById('compatOutput');
+
+    function renderCompat(bg) {
+      var canReceive = receiveMap[bg] || [];
+      var canDonate = donateMap[bg] || [];
+      output.innerHTML =
+        '<div style="margin-bottom:0.55rem;"><strong>Selected Group:</strong> <span class="blood-pill">' + bg + '</span></div>' +
+        '<div style="margin-bottom:0.4rem;"><strong>Can Receive From (' + canReceive.length + '):</strong> ' +
+        canReceive.map(function (g) { return '<span class="badge badge-adequate" style="margin:2px;">' + g + '</span>'; }).join('') +
+        '</div>' +
+        '<div><strong>Can Donate To (' + canDonate.length + '):</strong> ' +
+        canDonate.map(function (g) { return '<span class="badge badge-normal" style="margin:2px;">' + g + '</span>'; }).join('') +
+        '</div>';
+    }
+
+    btns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        btns.forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        renderCompat(btn.getAttribute('data-bg'));
+      });
+    });
+
+    renderCompat('O-');
+  })();
+</script>
+{% endblock %}

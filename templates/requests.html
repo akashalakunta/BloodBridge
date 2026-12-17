@@ -1,0 +1,321 @@
+{% extends "base.html" %}
+{% block title %}Emergency Requests{% endblock %}
+
+{% block extra_css %}
+<style>
+  .req-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.15rem;
+    margin-bottom: 1rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .req-card.critical {
+    border-left: 4px solid var(--crimson);
+  }
+  .req-card.urgent {
+    border-left: 4px solid var(--amber);
+  }
+  .req-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+  .req-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.9rem;
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+    margin-bottom: 0.75rem;
+  }
+  .admin-panel {
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.85rem;
+    margin-top: 0.75rem;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Emergency Blood Requests</h1>
+    <p>
+      {% if auth_user.role == 'admin' %}
+        Coordinate urgent requests, inspect compatible stock &amp; matching donors, and dispatch SNS alerts.
+      {% elif auth_user.role == 'donor' %}
+        Active requests compatible with your blood group ({{ donor_profile.blood_group if donor_profile else 'N/A' }}).
+      {% else %}
+        Submit emergency blood requirements and track fulfillment updates.
+      {% endif %}
+    </p>
+  </div>
+  {% if auth_user.role in ('admin', 'recipient') %}
+    <button type="button" class="btn btn-primary" onclick="document.getElementById('newRequestBox').scrollIntoView({behavior:'smooth'});">+ New Blood Request</button>
+  {% endif %}
+</div>
+
+<div class="card mb-2">
+  <div class="filter-bar" style="margin-bottom:0;">
+    <input type="text" id="reqSearch" placeholder="Search patient, hospital, city..." oninput="filterRequests()" />
+    <select id="reqGroup" onchange="filterRequests()">
+      <option value="">All Blood Groups</option>
+      {% for bg in blood_groups %}
+        <option value="{{ bg }}">{{ bg }}</option>
+      {% endfor %}
+    </select>
+    <select id="reqUrgency" onchange="filterRequests()">
+      <option value="">All Urgencies</option>
+      <option value="critical">Critical</option>
+      <option value="urgent">Urgent</option>
+      <option value="normal">Normal</option>
+    </select>
+    <select id="reqStatus" onchange="filterRequests()">
+      <option value="">All Statuses</option>
+      <option value="pending">Pending</option>
+      <option value="approved">Approved</option>
+      <option value="fulfilled">Fulfilled</option>
+      <option value="rejected">Rejected</option>
+      <option value="cancelled">Cancelled</option>
+    </select>
+    <button type="button" class="btn btn-outline btn-sm" onclick="resetReqFilters()">Reset</button>
+  </div>
+</div>
+
+<div id="requestsContainer">
+  {% for req in requests_list %}
+    <article class="req-card {{ req.urgency }}"
+             data-req-item="true"
+             data-group="{{ req.blood_group }}"
+             data-urgency="{{ req.urgency }}"
+             data-status="{{ req.status }}">
+      <div class="req-top">
+        <div>
+          <div style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
+            <span class="blood-pill">{{ req.blood_group }}</span>
+            <strong style="font-size:1.05rem;">{{ req.patient_name }}</strong>
+            <code>{{ req.request_id }}</code>
+          </div>
+          <div class="muted mt-1">{{ req.hospital_name }} &bull; {{ req.city }} &bull; Contact: {{ req.contact_phone }}</div>
+        </div>
+        <div style="display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
+          <span class="badge badge-{{ req.urgency }}">{{ req.urgency }}</span>
+          <span class="badge badge-{{ req.status }}">{{ req.status }}</span>
+          {% if req.sns_alert_sent %}
+            <span class="badge badge-info">SNS Alerted</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="req-meta">
+        <span><strong>Required:</strong> {{ req.units_requested }} unit(s) ({{ req.component_type }})</span>
+        <span><strong>Requester:</strong> {{ req.requester_name }}</span>
+        {% if req.assigned_donor_name %}
+          <span><strong>Assigned Donor:</strong> {{ req.assigned_donor_name }}</span>
+        {% endif %}
+        <span><strong>Created:</strong> {{ req.created_at[:19] | replace('T', ' ') }} UTC</span>
+      </div>
+
+      {% if req.medical_reason %}
+        <div style="font-size:0.88rem;margin-bottom:0.55rem;"><strong>Clinical Note:</strong> {{ req.medical_reason }}</div>
+      {% endif %}
+      {% if req.admin_notes %}
+        <div class="muted"><strong>Coordinator Notes:</strong> {{ req.admin_notes }}</div>
+      {% endif %}
+
+      {% if auth_user.role == 'admin' %}
+        <div class="admin-panel">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:0.65rem;margin-bottom:0.75rem;font-size:0.85rem;">
+            <div>
+              <strong>Compatible Inventory:</strong>
+              Exact {{ req.blood_group }}: <strong>{{ req.stock_match.exact_units }}u</strong> &bull;
+              Total Compatible ({{ req.stock_match.compatible_groups | join(', ') }}):
+              <strong>{{ req.stock_match.compatible_units }}u</strong>
+            </div>
+            <div>
+              <strong>Matching Ready Donors:</strong> {{ req.matching_donors | length }}
+            </div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+            {% if req.status == 'pending' %}
+              <form method="post" action="{{ url_for('request_action', request_id=req.request_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <input type="hidden" name="action" value="approve" />
+                <button type="submit" class="btn btn-dark btn-sm">Approve</button>
+              </form>
+            {% endif %}
+
+            {% if req.status in ('pending', 'approved') %}
+              <form method="post" action="{{ url_for('request_action', request_id=req.request_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <input type="hidden" name="action" value="fulfill" />
+                <input type="hidden" name="allow_compatible" value="0" />
+                <button type="submit" class="btn btn-success btn-sm">Fulfill (Exact {{ req.blood_group }})</button>
+              </form>
+
+              <form method="post" action="{{ url_for('request_action', request_id=req.request_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <input type="hidden" name="action" value="fulfill" />
+                <input type="hidden" name="allow_compatible" value="1" />
+                <button type="submit" class="btn btn-outline btn-sm">Fulfill (Compatible Stock)</button>
+              </form>
+
+              {% if req.matching_donors %}
+                <form method="post" action="{{ url_for('request_action', request_id=req.request_id) }}" style="display:inline-flex;gap:0.3rem;align-items:center;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <input type="hidden" name="action" value="assign_donor" />
+                  <select name="donor_id" style="width:auto;padding:0.28rem 0.5rem;font-size:0.8rem;">
+                    {% for md in req.matching_donors %}
+                      <option value="{{ md.donor_id }}">{{ md.full_name }} ({{ md.blood_group }} - {{ md.city }})</option>
+                    {% endfor %}
+                  </select>
+                  <button type="submit" class="btn btn-outline btn-sm">Assign Donor</button>
+                </form>
+              {% endif %}
+
+              <form method="post" action="{{ url_for('request_action', request_id=req.request_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <input type="hidden" name="action" value="sns_alert" />
+                <button type="submit" class="btn btn-outline btn-sm">Send SNS Alert</button>
+              </form>
+
+              <form method="post" action="{{ url_for('request_action', request_id=req.request_id) }}" onsubmit="return confirm('Reject request {{ req.request_id }}?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                <input type="hidden" name="action" value="reject" />
+                <button type="submit" class="btn btn-danger-outline btn-sm">Reject</button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+      {% elif auth_user.role == 'donor' %}
+        <div class="mt-1">
+          {% if req.request_id in pledged_request_ids %}
+            <span class="badge badge-completed">You Pledged to Donate</span>
+          {% else %}
+            <form method="post" action="{{ url_for('pledge_to_request', request_id=req.request_id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+              <button type="submit" class="btn btn-primary btn-sm">Pledge to Donate</button>
+            </form>
+          {% endif %}
+        </div>
+      {% elif auth_user.role == 'recipient' and req.status in ('pending', 'approved') %}
+        <div class="mt-1">
+          <form method="post" action="{{ url_for('request_action', request_id=req.request_id) }}" onsubmit="return confirm('Cancel request {{ req.request_id }}?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <input type="hidden" name="action" value="cancel" />
+            <button type="submit" class="btn btn-danger-outline btn-sm">Cancel Request</button>
+          </form>
+        </div>
+      {% endif %}
+    </article>
+  {% else %}
+    <div class="card"><p class="muted">No matching blood requests found.</p></div>
+  {% endfor %}
+</div>
+
+<p id="requestsEmptyMsg" class="muted mt-2" style="display:none;text-align:center;">No requests match the selected filters.</p>
+
+{% if auth_user.role in ('admin', 'recipient') %}
+<div class="card mt-3" id="newRequestBox">
+  <div class="card-title">
+    <span>Create New Blood Request</span>
+  </div>
+  <form method="post" action="{{ url_for('requests_page') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="patient_name">Patient Name / Case ID *</label>
+        <input type="text" id="patient_name" name="patient_name" required />
+      </div>
+      <div class="form-group">
+        <label for="blood_group">Blood Group *</label>
+        <select id="blood_group" name="blood_group" required>
+          {% for bg in blood_groups %}
+            <option value="{{ bg }}">{{ bg }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="component_type">Component</label>
+        <select id="component_type" name="component_type">
+          {% for comp in component_types %}
+            <option value="{{ comp }}">{{ comp }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="units_requested">Units Required *</label>
+        <input type="number" id="units_requested" name="units_requested" min="1" max="25" value="2" required />
+      </div>
+      <div class="form-group">
+        <label for="urgency">Urgency Level *</label>
+        <select id="urgency" name="urgency">
+          <option value="critical">Critical</option>
+          <option value="urgent" selected>Urgent</option>
+          <option value="normal">Normal</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="contact_phone">Contact Phone *</label>
+        <input type="tel" id="contact_phone" name="contact_phone" value="{{ auth_user.phone }}" required />
+      </div>
+      <div class="form-group">
+        <label for="hospital_name">Hospital Name *</label>
+        <input type="text" id="hospital_name" name="hospital_name" value="{{ auth_user.hospital_name or 'Central Hospital' }}" required />
+      </div>
+      <div class="form-group">
+        <label for="city">City *</label>
+        <input type="text" id="city" name="city" value="{{ auth_user.city }}" required />
+      </div>
+      <div class="form-group full">
+        <label for="medical_reason">Clinical / Emergency Notes</label>
+        <textarea id="medical_reason" name="medical_reason"></textarea>
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary mt-2">Submit Request</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function filterRequests() {
+    var q = (document.getElementById('reqSearch').value || '').trim().toLowerCase();
+    var bg = document.getElementById('reqGroup').value;
+    var urg = document.getElementById('reqUrgency').value;
+    var st = document.getElementById('reqStatus').value;
+    var items = document.querySelectorAll('[data-req-item="true"]');
+    var shown = 0;
+
+    items.forEach(function (el) {
+      var text = (el.textContent || '').toLowerCase();
+      var ok =
+        (!q || text.indexOf(q) !== -1) &&
+        (!bg || el.getAttribute('data-group') === bg) &&
+        (!urg || el.getAttribute('data-urgency') === urg) &&
+        (!st || el.getAttribute('data-status') === st);
+      el.style.display = ok ? 'block' : 'none';
+      if (ok) shown++;
+    });
+
+    document.getElementById('requestsEmptyMsg').style.display = shown === 0 ? 'block' : 'none';
+  }
+
+  function resetReqFilters() {
+    document.getElementById('reqSearch').value = '';
+    document.getElementById('reqGroup').value = '';
+    document.getElementById('reqUrgency').value = '';
+    document.getElementById('reqStatus').value = '';
+    filterRequests();
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+{% block title %}Blood Inventory{% endblock %}
+
+{% block extra_css %}
+<style>
+  .mini-grid {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 0.6rem;
+    margin-bottom: 1.25rem;
+  }
+  .mini-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.7rem 0.5rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+  .mini-card:hover {
+    border-color: var(--crimson);
+    transform: translateY(-2px);
+  }
+  .mini-card.selected {
+    border-color: var(--crimson);
+    background: var(--crimson-soft);
+  }
+  @media (max-width: 900px) {
+    .mini-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Blood Inventory Management</h1>
+    <p>Total usable inventory: <strong>{{ inv_summary.total_units }} units</strong> across {{ items | length }} batch(es).</p>
+  </div>
+  {% if auth_user.role == 'admin' %}
+    <button type="button" class="btn btn-primary" onclick="document.getElementById('addBatchBox').scrollIntoView({behavior:'smooth'});">+ Add Blood Batch</button>
+  {% endif %}
+</div>
+
+<div class="mini-grid" id="groupSummaryCards">
+  {% for grp in inv_summary.ordered %}
+    <div class="mini-card" data-group="{{ grp.blood_group }}" onclick="selectGroupFilter('{{ grp.blood_group }}', this)">
+      <div class="blood-pill">{{ grp.blood_group }}</div>
+      <div style="font-size:1.35rem;font-weight:800;margin-top:0.35rem;">{{ grp.units_available }}</div>
+      <div class="muted" style="font-size:0.72rem;">{{ grp.status | replace('_', ' ') | title }}</div>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Inventory Batches</span>
+    <button type="button" class="btn btn-outline btn-sm" onclick="clearInvFilters()">Reset Filters</button>
+  </div>
+
+  <div class="filter-bar">
+    <input type="text" id="invSearch" placeholder="Search bank, city, ID..." oninput="applyInvFilters()" />
+    <select id="invGroupFilter" onchange="applyInvFilters()">
+      <option value="">All Blood Groups</option>
+      {% for bg in blood_groups %}
+        <option value="{{ bg }}">{{ bg }}</option>
+      {% endfor %}
+    </select>
+    <select id="invStateFilter" onchange="applyInvFilters()">
+      <option value="">All States</option>
+      <option value="adequate">Adequate</option>
+      <option value="low_stock">Low Stock</option>
+      <option value="out_of_stock">Out of Stock</option>
+      <option value="expired">Expired</option>
+    </select>
+  </div>
+
+  <div class="table-wrap">
+    <table id="inventoryTable">
+      <thead>
+        <tr>
+          <th>Blood Group</th>
+          <th>Component</th>
+          <th>Blood Bank &amp; City</th>
+          <th>Units Available</th>
+          <th>Min Threshold</th>
+          <th>Expiry Date</th>
+          <th>State</th>
+          {% if auth_user.role == 'admin' %}
+            <th>Admin Controls</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+          <tr data-filterable="true" data-group="{{ item.blood_group }}" data-state="{{ item.stock_state }}">
+            <td><span class="blood-pill">{{ item.blood_group }}</span></td>
+            <td><strong>{{ item.component_type }}</strong></td>
+            <td>
+              <div>{{ item.blood_bank_name }}</div>
+              <div class="muted">{{ item.city }} &bull; <code>{{ item.inventory_id }}</code></div>
+            </td>
+            <td><strong style="font-size:1.05rem;">{{ item.units_available }}</strong></td>
+            <td>{{ item.min_threshold }}</td>
+            <td>{{ item.expiry_date }}</td>
+            <td><span class="badge badge-{{ item.stock_state }}">{{ item.stock_state | replace('_', ' ') }}</span></td>
+            {% if auth_user.role == 'admin' %}
+              <td>
+                <div style="display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+                  <form method="post" action="{{ url_for('adjust_inventory', inventory_id=item.inventory_id) }}" style="display:inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <input type="hidden" name="mode" value="delta" />
+                    <input type="hidden" name="delta" value="1" />
+                    <button type="submit" class="btn btn-outline btn-sm" title="Add 1 unit">+1</button>
+                  </form>
+                  <form method="post" action="{{ url_for('adjust_inventory', inventory_id=item.inventory_id) }}" style="display:inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <input type="hidden" name="mode" value="delta" />
+                    <input type="hidden" name="delta" value="-1" />
+                    <button type="submit" class="btn btn-outline btn-sm" title="Remove 1 unit">-1</button>
+                  </form>
+                  <form method="post" action="{{ url_for('adjust_inventory', inventory_id=item.inventory_id) }}" style="display:inline-flex;gap:0.25rem;align-items:center;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <input type="hidden" name="mode" value="set" />
+                    <input type="number" name="units_available" value="{{ item.units_available }}" min="0" max="9999" style="width:68px;padding:0.28rem 0.4rem;" />
+                    <button type="submit" class="btn btn-dark btn-sm">Set</button>
+                  </form>
+                  <form method="post" action="{{ url_for('delete_inventory', inventory_id=item.inventory_id) }}" onsubmit="return confirm('Remove batch {{ item.inventory_id }}?');" style="display:inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <button type="submit" class="btn btn-danger-outline btn-sm">Del</button>
+                  </form>
+                </div>
+              </td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p id="inventoryTable-empty" class="muted mt-2" style="display:none;text-align:center;">No inventory batches match your filters.</p>
+  </div>
+</div>
+
+{% if auth_user.role == 'admin' %}
+<div class="card mt-3" id="addBatchBox">
+  <div class="card-title">
+    <span>Add New Blood Inventory Batch</span>
+  </div>
+  <form method="post" action="{{ url_for('inventory') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="blood_group">Blood Group *</label>
+        <select id="blood_group" name="blood_group" required>
+          {% for bg in blood_groups %}
+            <option value="{{ bg }}">{{ bg }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="component_type">Component Type *</label>
+        <select id="component_type" name="component_type">
+          {% for comp in component_types %}
+            <option value="{{ comp }}">{{ comp }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="blood_bank_name">Blood Bank / Center Name *</label>
+        <input type="text" id="blood_bank_name" name="blood_bank_name" value="Central BloodBridge Bank" required />
+      </div>
+      <div class="form-group">
+        <label for="city">City *</label>
+        <input type="text" id="city" name="city" value="Metro Central" required />
+      </div>
+      <div class="form-group">
+        <label for="units_available">Units Available *</label>
+        <input type="number" id="units_available" name="units_available" min="0" max="10000" value="5" required />
+      </div>
+      <div class="form-group">
+        <label for="min_threshold">Low-Stock Alert Threshold</label>
+        <input type="number" id="min_threshold" name="min_threshold" min="0" max="1000" value="5" />
+      </div>
+      <div class="form-group">
+        <label for="expiry_date">Expiry Date *</label>
+        <input type="date" id="expiry_date" name="expiry_date" required />
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary mt-2">Add Stock Batch to DynamoDB</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function applyInvFilters() {
+    filterTableRows('inventoryTable', document.getElementById('invSearch').value, {
+      group: document.getElementById('invGroupFilter').value,
+      state: document.getElementById('invStateFilter').value
+    });
+  }
+  function selectGroupFilter(bg, el) {
+    var sel = document.getElementById('invGroupFilter');
+    if (sel.value === bg) {
+      sel.value = '';
+      el.classList.remove('selected');
+    } else {
+      sel.value = bg;
+      document.querySelectorAll('.mini-card').forEach(function (c) { c.classList.remove('selected'); });
+      el.classList.add('selected');
+    }
+    applyInvFilters();
+  }
+  function clearInvFilters() {
+    document.getElementById('invSearch').value = '';
+    document.getElementById('invGroupFilter').value = '';
+    document.getElementById('invStateFilter').value = '';
+    document.querySelectorAll('.mini-card').forEach(function (c) { c.classList.remove('selected'); });
+    applyInvFilters();
+  }
+  (function () {
+    var exp = document.getElementById('expiry_date');
+    if (exp && !exp.value) {
+      var d = new Date();
+      d.setDate(d.getDate() + 35);
+      exp.value = d.toISOString().split('T')[0];
+    }
+  })();
+</script>
+{% endblock %}

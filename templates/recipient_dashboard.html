@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Recipient Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Recipient &amp; Hospital Portal</h1>
+    <p>Submit urgent blood requests, monitor compatible inventory, and track fulfillment in real time.</p>
+  </div>
+  <a href="{{ url_for('inventory') }}" class="btn btn-outline">Check Full Inventory</a>
+</div>
+
+<section class="grid-2">
+  <!-- Submit New Blood Request -->
+  <div class="card">
+    <div class="card-title">
+      <span>Submit Emergency Blood Request</span>
+      <span class="badge badge-critical">SNS Alert Enabled</span>
+    </div>
+    <form method="post" action="{{ url_for('recipient_dashboard') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="patient_name">Patient Name / Case ID *</label>
+          <input type="text" id="patient_name" name="patient_name" placeholder="e.g. Patient #5120" required />
+        </div>
+        <div class="form-group">
+          <label for="blood_group">Required Blood Group *</label>
+          <select id="blood_group" name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}">{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="component_type">Component Type</label>
+          <select id="component_type" name="component_type">
+            {% for comp in component_types %}
+              <option value="{{ comp }}">{{ comp }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="units_requested">Units Needed (1–25) *</label>
+          <input type="number" id="units_requested" name="units_requested" min="1" max="25" value="2" required />
+        </div>
+        <div class="form-group">
+          <label for="urgency">Urgency Level *</label>
+          <select id="urgency" name="urgency">
+            <option value="critical">Critical (Immediate / ICU)</option>
+            <option value="urgent" selected>Urgent (Within Hours)</option>
+            <option value="normal">Normal (Scheduled)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="contact_phone">Contact Phone *</label>
+          <input type="tel" id="contact_phone" name="contact_phone" value="{{ auth_user.phone }}" required />
+        </div>
+        <div class="form-group">
+          <label for="hospital_name">Hospital Name *</label>
+          <input type="text" id="hospital_name" name="hospital_name" value="{{ auth_user.hospital_name }}" required />
+        </div>
+        <div class="form-group">
+          <label for="city">City *</label>
+          <input type="text" id="city" name="city" value="{{ auth_user.city }}" required />
+        </div>
+        <div class="form-group full">
+          <label for="medical_reason">Clinical / Emergency Notes</label>
+          <textarea id="medical_reason" name="medical_reason" placeholder="Surgery, trauma, oncology requirement..."></textarea>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary mt-2" style="width:100%;">Submit Blood Request</button>
+    </form>
+  </div>
+
+  <!-- Live Stock Snapshot -->
+  <div class="card">
+    <div class="card-title">
+      <span>Live Compatible Blood Stock</span>
+      <span class="muted">Total: <strong>{{ inv_summary.total_units }} units</strong></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Group</th>
+            <th>Available Units</th>
+            <th>Can Receive From</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for grp in inv_summary.ordered %}
+            <tr>
+              <td><span class="blood-pill">{{ grp.blood_group }}</span></td>
+              <td><strong>{{ grp.units_available }}</strong></td>
+              <td class="muted">{{ compatibility_map[grp.blood_group] | join(', ') }}</td>
+              <td><span class="badge badge-{{ grp.status }}">{{ grp.status | replace('_', ' ') }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="card mt-3">
+  <div class="card-title">
+    <span>My Submitted Requests ({{ my_requests | length }})</span>
+  </div>
+  {% if my_requests %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Request ID</th>
+            <th>Patient &amp; Hospital</th>
+            <th>Blood</th>
+            <th>Urgency</th>
+            <th>Status</th>
+            <th>Assigned Donor / Notes</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in my_requests %}
+            <tr>
+              <td><code>{{ req.request_id }}</code></td>
+              <td>
+                <strong>{{ req.patient_name }}</strong>
+                <div class="muted">{{ req.hospital_name }} ({{ req.city }})</div>
+              </td>
+              <td>
+                <span class="blood-pill">{{ req.blood_group }}</span>
+                <span class="muted">&times; {{ req.units_requested }}</span>
+              </td>
+              <td><span class="badge badge-{{ req.urgency }}">{{ req.urgency }}</span></td>
+              <td><span class="badge badge-{{ req.status }}">{{ req.status }}</span></td>
+              <td class="muted">
+                {% if req.assigned_donor_name %}Donor: <strong>{{ req.assigned_donor_name }}</strong><br>{% endif %}
+                {{ req.admin_notes or ( 'SNS Alert Sent' if req.sns_alert_sent else 'Awaiting review' ) }}
+              </td>
+              <td>
+                {% if req.status in ('pending', 'approved') %}
+                  <form method="post" action="{{ url_for('request_action', request_id=req.request_id) }}" onsubmit="return confirm('Cancel request {{ req.request_id }}?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <input type="hidden" name="action" value="cancel" />
+                    <button type="submit" class="btn btn-danger-outline btn-sm">Cancel</button>
+                  </form>
+                {% else %}
+                  <span class="muted">Closed</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">You have not submitted any blood requests yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

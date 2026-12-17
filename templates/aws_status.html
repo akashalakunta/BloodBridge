@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}AWS &amp; SNS Diagnostics{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>AWS Cloud Integration &amp; SNS Alert Center</h1>
+    <p>Inspect live IAM caller identity, DynamoDB table status, and Amazon SNS alert delivery.</p>
+  </div>
+  <form method="post" action="{{ url_for('aws_status') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="action" value="seed_inventory" />
+    <button type="submit" class="btn btn-outline">Seed Default 8 Blood Groups (if empty)</button>
+  </form>
+</div>
+
+<div class="alert {% if storage_mode == 'aws' %}alert-success{% else %}alert-warning{% endif %} mb-2">
+  <span><strong>Storage Engine:</strong> {{ connection_note }}</span>
+</div>
+
+<section class="grid-2">
+  <!-- IAM / STS Identity -->
+  <div class="card">
+    <div class="card-title">
+      <span>AWS IAM &amp; STS Caller Identity</span>
+      <span class="badge {% if iam_identity.status == 'connected' %}badge-active{% else %}badge-pending{% endif %}">
+        {{ iam_identity.status }}
+      </span>
+    </div>
+    {% if iam_identity.status == 'connected' %}
+      <div style="display:flex;flex-direction:column;gap:0.45rem;font-size:0.9rem;">
+        <div><strong>AWS Account ID:</strong> <code>{{ iam_identity.account }}</code></div>
+        <div><strong>IAM Role / ARN:</strong> <code>{{ iam_identity.arn }}</code></div>
+        <div><strong>User ID:</strong> <code>{{ iam_identity.user_id }}</code></div>
+        <div><strong>Region:</strong> <code>{{ iam_identity.region }}</code></div>
+      </div>
+    {% else %}
+      <p class="muted">{{ iam_identity.message }}</p>
+      <p class="muted mt-1">On Amazon EC2, attach the <code>BloodBridgeEC2Role</code> IAM Instance Profile so Boto3 authenticates automatically without access keys.</p>
+    {% endif %}
+  </div>
+
+  <!-- SNS Status -->
+  <div class="card">
+    <div class="card-title">
+      <span>Amazon SNS Emergency Topic</span>
+      <span class="badge {% if sns_status.status == 'connected' %}badge-active{% else %}badge-pending{% endif %}">
+        {{ sns_status.status }}
+      </span>
+    </div>
+    <div style="font-size:0.9rem;display:flex;flex-direction:column;gap:0.45rem;">
+      <div><strong>Topic ARN:</strong> <code>{{ sns_status.topic_arn or 'Not configured (SNS_TOPIC_ARN)' }}</code></div>
+      {% if sns_status.status == 'connected' %}
+        <div><strong>Display Name:</strong> {{ sns_status.display_name }}</div>
+        <div><strong>Subscriptions Confirmed:</strong> {{ sns_status.subscriptions_confirmed }} (Pending: {{ sns_status.subscriptions_pending }})</div>
+      {% else %}
+        <p class="muted">{{ sns_status.message }}</p>
+      {% endif %}
+    </div>
+
+    <form method="post" action="{{ url_for('aws_status') }}" class="mt-2" style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      <input type="hidden" name="action" value="subscribe_sns" />
+      <input type="email" name="email" placeholder="Subscribe coordinator email to SNS..." style="flex:1;min-width:200px;" required />
+      <button type="submit" class="btn btn-dark btn-sm">Subscribe Email</button>
+    </form>
+  </div>
+</section>
+
+<!-- DynamoDB Tables Health -->
+<section class="card mt-3">
+  <div class="card-title">
+    <span>Amazon DynamoDB Tables Schema &amp; Health</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Table Name</th>
+          <th>Partition Key (String)</th>
+          <th>Purpose</th>
+          <th>Items</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for tbl in tables_health %}
+          <tr>
+            <td><strong><code>{{ tbl.table_name }}</code></strong></td>
+            <td><code>{{ tbl.partition_key }}</code></td>
+            <td class="muted">{{ tbl.description }}</td>
+            <td><strong>{{ tbl.item_count }}</strong></td>
+            <td>
+              <span class="badge {% if tbl.status == 'ACTIVE' %}badge-active{% elif tbl.status == 'ERROR' %}badge-critical{% else %}badge-pending{% endif %}">
+                {{ tbl.status }}
+              </span>
+              {% if tbl.error %}<div class="muted">{{ tbl.error }}</div>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid-2 mt-3">
+  <!-- Manual SNS Broadcast -->
+  <div class="card">
+    <div class="card-title">
+      <span>Publish Emergency Broadcast via Amazon SNS</span>
+    </div>
+    <form method="post" action="{{ url_for('aws_status') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      <input type="hidden" name="action" value="broadcast_sns" />
+      <div class="form-grid" style="grid-template-columns:1fr;">
+        <div class="form-group">
+          <label for="subject">Alert Subject *</label>
+          <input type="text" id="subject" name="subject" placeholder="[URGENT] Blood Drive / Critical Shortage Appeal" required />
+        </div>
+        <div class="form-group">
+          <label for="target_blood_group">Target Blood Group</label>
+          <select id="target_blood_group" name="target_blood_group">
+            <option value="">ALL Blood Groups</option>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}">{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="message">Alert Message *</label>
+          <textarea id="message" name="message" placeholder="Provide hospital location, blood type urgency, and contact instructions..." required></textarea>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary mt-2">Send SNS Broadcast</button>
+    </form>
+  </div>
+
+  <!-- Notification Audit Log -->
+  <div class="card">
+    <div class="card-title">
+      <span>Notification &amp; Alert Audit Log</span>
+    </div>
+    {% if notifications %}
+      <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>Subject</th>
+              <th>Group</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for n in notifications %}
+              <tr>
+                <td class="muted">{{ n.created_at[:19] | replace('T', ' ') }}</td>
+                <td>
+                  <strong>{{ n.subject }}</strong>
+                  <div class="muted">{{ n.message[:110] }}{% if n.message | length > 110 %}...{% endif %}</div>
+                </td>
+                <td>{{ n.target_blood_group or 'ALL' }}</td>
+                <td><span class="badge badge-info">{{ n.delivery_status }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No notifications logged yet.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

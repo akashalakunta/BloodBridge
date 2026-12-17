@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% block title %}Donor Registry{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Donor Registry &amp; Verification</h1>
+    <p>Search registered donors by blood group, manage availability, and log verified donations directly into inventory.</p>
+  </div>
+  <button type="button" class="btn btn-primary" onclick="document.getElementById('addDonorBox').scrollIntoView({behavior:'smooth'});">+ Register Walk-In Donor</button>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Registered Donors ({{ donors | length }})</span>
+    <button type="button" class="btn btn-outline btn-sm" onclick="clearDonorFilters()">Reset Filters</button>
+  </div>
+
+  <div class="filter-bar">
+    <input type="text" id="donorSearch" placeholder="Search name, city, phone..." oninput="applyDonorFilters()" />
+    <select id="donorGroupFilter" onchange="applyDonorFilters()">
+      <option value="">All Blood Groups</option>
+      {% for bg in blood_groups %}
+        <option value="{{ bg }}">{{ bg }}</option>
+      {% endfor %}
+    </select>
+    <select id="donorStatusFilter" onchange="applyDonorFilters()">
+      <option value="">All Statuses</option>
+      <option value="available">Available</option>
+      <option value="unavailable">Unavailable</option>
+      <option value="cooldown">Cooldown</option>
+    </select>
+  </div>
+
+  <div class="table-wrap">
+    <table id="donorsTable">
+      <thead>
+        <tr>
+          <th>Donor</th>
+          <th>Group</th>
+          <th>Contact &amp; Location</th>
+          <th>Eligibility &amp; History</th>
+          <th>Availability</th>
+          <th>Admin Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in donors %}
+          <tr data-filterable="true" data-group="{{ d.blood_group }}" data-status="{{ d.availability_status }}">
+            <td>
+              <strong>{{ d.full_name }}</strong>
+              <div class="muted"><code>{{ d.donor_id }}</code> &bull; Age {{ d.age }}, {{ d.weight_kg }}kg</div>
+            </td>
+            <td><span class="blood-pill">{{ d.blood_group }}</span></td>
+            <td>
+              <div>{{ d.phone }}</div>
+              <div class="muted">{{ d.city }}{% if d.email %} &bull; {{ d.email }}{% endif %}</div>
+            </td>
+            <td>
+              <div><strong>{{ d.total_donations or 0 }}</strong> donation(s)</div>
+              <div class="muted">
+                Last: {{ d.last_donation_date or 'None' }}
+                {% if not d.eligibility.eligible %}
+                  <br><span style="color:var(--amber);">{{ d.eligibility.reasons | join(' ') }}</span>
+                {% endif %}
+              </div>
+            </td>
+            <td><span class="badge badge-{{ d.availability_status }}">{{ d.availability_status }}</span></td>
+            <td>
+              <div style="display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center;">
+                <form method="post" action="{{ url_for('admin_toggle_donor_availability', donor_id=d.donor_id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <button type="submit" class="btn btn-outline btn-sm">
+                    {% if d.availability_status == 'available' %}Mark Unavailable{% else %}Mark Available{% endif %}
+                  </button>
+                </form>
+
+                <form method="post" action="{{ url_for('record_verified_donation', donor_id=d.donor_id) }}" style="display:inline-flex;gap:0.25rem;align-items:center;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <input type="number" name="units_donated" value="1" min="1" max="4" style="width:52px;padding:0.26rem 0.35rem;" title="Units donated" />
+                  <button type="submit" class="btn btn-success btn-sm" title="Logs donation & increments inventory">+ Verify Donation</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p id="donorsTable-empty" class="muted mt-2" style="display:none;text-align:center;">No donors match your search criteria.</p>
+  </div>
+</div>
+
+<div class="grid-2 mt-3">
+  <div class="card" id="addDonorBox">
+    <div class="card-title">
+      <span>Register Walk-In / Offline Donor</span>
+    </div>
+    <form method="post" action="{{ url_for('donors') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="full_name">Full Name *</label>
+          <input type="text" id="full_name" name="full_name" required />
+        </div>
+        <div class="form-group">
+          <label for="blood_group">Blood Group *</label>
+          <select id="blood_group" name="blood_group" required>
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}">{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="phone">Phone *</label>
+          <input type="tel" id="phone" name="phone" required />
+        </div>
+        <div class="form-group">
+          <label for="email">Email (optional)</label>
+          <input type="email" id="email" name="email" />
+        </div>
+        <div class="form-group">
+          <label for="city">City *</label>
+          <input type="text" id="city" name="city" required />
+        </div>
+        <div class="form-group">
+          <label for="last_donation_date">Last Donation Date</label>
+          <input type="date" id="last_donation_date" name="last_donation_date" />
+        </div>
+        <div class="form-group">
+          <label for="age">Age (18–65)</label>
+          <input type="number" id="age" name="age" min="18" max="65" value="28" />
+        </div>
+        <div class="form-group">
+          <label for="weight_kg">Weight (kg)</label>
+          <input type="number" id="weight_kg" name="weight_kg" min="35" max="250" value="68" />
+        </div>
+        <div class="form-group full">
+          <label for="notes">Medical / Screening Notes</label>
+          <input type="text" id="notes" name="notes" placeholder="Optional screening note" />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary mt-2">Add Donor to Registry</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>Recent Verified Donations &amp; Pledges</span>
+    </div>
+    {% if recent_donations %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Donor</th>
+              <th>Group</th>
+              <th>Units</th>
+              <th>Date</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in recent_donations %}
+              <tr>
+                <td>
+                  <strong>{{ log.donor_name }}</strong>
+                  <div class="muted">{{ log.blood_bank_name }}</div>
+                </td>
+                <td><span class="blood-pill">{{ log.blood_group }}</span></td>
+                <td>{{ log.units_donated }}</td>
+                <td class="muted">{{ log.donation_date }}</td>
+                <td><span class="badge badge-{{ log.status }}">{{ log.status }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No donation records yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  function applyDonorFilters() {
+    filterTableRows('donorsTable', document.getElementById('donorSearch').value, {
+      group: document.getElementById('donorGroupFilter').value,
+      status: document.getElementById('donorStatusFilter').value
+    });
+  }
+  function clearDonorFilters() {
+    document.getElementById('donorSearch').value = '';
+    document.getElementById('donorGroupFilter').value = '';
+    document.getElementById('donorStatusFilter').value = '';
+    applyDonorFilters();
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+
+{% block extra_css %}
+<style>
+  .bar-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.6rem;
+  }
+  .bar-track {
+    flex: 1;
+    height: 10px;
+    border-radius: 999px;
+    background: var(--surface-muted);
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--emerald);
+  }
+  .bar-fill.low_stock {
+    background: var(--amber);
+  }
+  .bar-fill.out_of_stock {
+    background: var(--crimson);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Administrator Command Center</h1>
+    <p>Monitor live blood inventory, donor readiness, emergency requests, and AWS SNS alerts.</p>
+  </div>
+  <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+    <a href="{{ url_for('requests_page') }}" class="btn btn-primary">Manage Requests</a>
+    <a href="{{ url_for('inventory') }}" class="btn btn-outline">Manage Inventory</a>
+    <a href="{{ url_for('donors') }}" class="btn btn-outline">Donor Registry</a>
+    <a href="{{ url_for('aws_status') }}" class="btn btn-dark">AWS &amp; SNS Center</a>
+  </div>
+</div>
+
+<section class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Available Blood Units</div>
+    <div class="kpi-value">{{ kpis.total_units }}</div>
+    <div class="kpi-sub">{{ kpis.low_stock_count }} blood group(s) at or below threshold</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Ready Donors</div>
+    <div class="kpi-value">{{ kpis.available_donors }} <span style="font-size:1rem;color:var(--ink-subtle);font-weight:600;">/ {{ kpis.total_donors }}</span></div>
+    <div class="kpi-sub">{{ kpis.total_donations }} verified donation(s)</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Active Requests</div>
+    <div class="kpi-value">{{ kpis.pending_requests }}</div>
+    <div class="kpi-sub" style="color:var(--crimson-dark);font-weight:600;">{{ kpis.critical_requests }} critical emergency</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Requests Fulfilled</div>
+    <div class="kpi-value">{{ kpis.fulfilled_requests }}</div>
+    <div class="kpi-sub">Tracked via DynamoDB</div>
+  </div>
+</section>
+
+{% if inv_summary.low_stock_groups %}
+<div class="alert alert-warning mb-2">
+  <span>
+    <strong>Low Stock Alert:</strong> The following blood groups need replenishment:
+    <strong>{{ inv_summary.low_stock_groups | join(', ') }}</strong>
+  </span>
+  <a href="{{ url_for('inventory') }}" class="btn btn-outline btn-sm">Restock Now</a>
+</div>
+{% endif %}
+
+<section class="grid-2">
+  <div class="card">
+    <div class="card-title">
+      <span>Emergency &amp; Pending Requests</span>
+      <a href="{{ url_for('requests_page') }}" class="btn btn-outline btn-sm">Open Console</a>
+    </div>
+    {% if recent_requests %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Patient / Hospital</th>
+              <th>Group</th>
+              <th>Units</th>
+              <th>Urgency</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for req in recent_requests %}
+              <tr>
+                <td>
+                  <div style="font-weight:700;">{{ req.patient_name }}</div>
+                  <div class="muted">{{ req.hospital_name }} &bull; {{ req.city }}</div>
+                </td>
+                <td><span class="blood-pill">{{ req.blood_group }}</span></td>
+                <td><strong>{{ req.units_requested }}</strong></td>
+                <td><span class="badge badge-{{ req.urgency }}">{{ req.urgency }}</span></td>
+                <td><span class="badge badge-{{ req.status }}">{{ req.status }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">No blood requests logged yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>Inventory Balance by Blood Group</span>
+      <a href="{{ url_for('inventory') }}" class="btn btn-outline btn-sm">Edit Stock</a>
+    </div>
+    <div>
+      {% for grp in inv_summary.ordered %}
+        {% set pct = (grp.units_available * 4) %}
+        <div class="bar-row">
+          <span class="blood-pill">{{ grp.blood_group }}</span>
+          <div class="bar-track">
+            <div class="bar-fill {{ grp.status }}" style="width: {{ pct if pct <= 100 else 100 }}%;"></div>
+          </div>
+          <div style="min-width:95px;text-align:right;font-size:0.84rem;">
+            <strong>{{ grp.units_available }} u</strong>
+            <span class="muted">(/{{ grp.min_threshold }})</span>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="card mt-3">
+  <div class="card-title">
+    <span>Recent Amazon SNS &amp; System Notifications</span>
+    <a href="{{ url_for('aws_status') }}" class="btn btn-outline btn-sm">Broadcast SNS Alert</a>
+  </div>
+  {% if recent_notifications %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time (UTC)</th>
+            <th>Event</th>
+            <th>Subject</th>
+            <th>Target</th>
+            <th>Delivery</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for n in recent_notifications %}
+            <tr>
+              <td class="muted">{{ n.created_at[:19] | replace('T', ' ') }}</td>
+              <td><span class="badge badge-info">{{ n.event_type }}</span></td>
+              <td><strong>{{ n.subject }}</strong></td>
+              <td>{{ n.target_blood_group or 'ALL' }}</td>
+              <td><span class="badge badge-adequate">{{ n.delivery_status }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">No notifications dispatched yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

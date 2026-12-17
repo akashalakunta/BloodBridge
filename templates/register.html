@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Register{% endblock %}
+
+{% block extra_css %}
+<style>
+  .reg-wrap {
+    max-width: 720px;
+    margin: 1rem auto;
+  }
+  .role-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1.15rem;
+  }
+  .role-card {
+    border: 2px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.85rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    background: var(--surface);
+  }
+  .role-card.selected {
+    border-color: var(--crimson);
+    background: var(--crimson-soft);
+  }
+  .role-card h3 {
+    font-size: 0.95rem;
+    font-weight: 700;
+  }
+  .role-card p {
+    font-size: 0.78rem;
+    color: var(--ink-soft);
+    margin-top: 0.2rem;
+  }
+  @media (max-width: 680px) {
+    .role-cards {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="reg-wrap">
+  <div class="card">
+    <div style="margin-bottom:1.15rem;">
+      <h1 style="font-size:1.55rem;font-weight:800;">Create a BloodBridge Account</h1>
+      <p class="muted">Select your role to customize your registration fields.</p>
+    </div>
+
+    <form method="post" action="{{ url_for('register') }}" id="registerForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      {% set current_role = form_data.get('role', 'donor') %}
+      <input type="hidden" name="role" id="roleInput" value="{{ current_role }}" />
+
+      <div class="role-cards" id="roleCards">
+        <div class="role-card {% if current_role == 'donor' %}selected{% endif %}" data-role="donor">
+          <h3>Blood Donor</h3>
+          <p>Respond to urgent matches and track donation eligibility.</p>
+        </div>
+        <div class="role-card {% if current_role == 'recipient' %}selected{% endif %}" data-role="recipient">
+          <h3>Recipient / Hospital</h3>
+          <p>Submit emergency requests and monitor available blood stock.</p>
+        </div>
+        <div class="role-card {% if current_role == 'admin' %}selected{% endif %}" data-role="admin">
+          <h3>Administrator</h3>
+          <p>Manage inventory, verify donations, and dispatch SNS alerts.</p>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="full_name">Full Name *</label>
+          <input type="text" id="full_name" name="full_name" value="{{ form_data.get('full_name', '') }}" required />
+        </div>
+        <div class="form-group">
+          <label for="email">Email Address *</label>
+          <input type="email" id="email" name="email" value="{{ form_data.get('email', '') }}" required />
+        </div>
+        <div class="form-group">
+          <label for="phone">Phone Number *</label>
+          <input type="tel" id="phone" name="phone" value="{{ form_data.get('phone', '') }}" placeholder="+1-555-0100" required />
+        </div>
+        <div class="form-group">
+          <label for="city">City *</label>
+          <input type="text" id="city" name="city" value="{{ form_data.get('city', '') }}" required />
+        </div>
+
+        <!-- Donor fields -->
+        <div class="form-group role-section" data-for="donor">
+          <label for="blood_group">Blood Group *</label>
+          <select id="blood_group" name="blood_group">
+            {% for bg in blood_groups %}
+              <option value="{{ bg }}" {% if form_data.get('blood_group') == bg %}selected{% endif %}>{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group role-section" data-for="donor">
+          <label for="last_donation_date">Last Donation Date (optional)</label>
+          <input type="date" id="last_donation_date" name="last_donation_date" value="{{ form_data.get('last_donation_date', '') }}" />
+        </div>
+        <div class="form-group role-section" data-for="donor">
+          <label for="age">Age (18–65) *</label>
+          <input type="number" id="age" name="age" min="18" max="65" value="{{ form_data.get('age', '26') }}" />
+        </div>
+        <div class="form-group role-section" data-for="donor">
+          <label for="weight_kg">Weight (kg, min 50 recommended) *</label>
+          <input type="number" id="weight_kg" name="weight_kg" min="35" max="250" value="{{ form_data.get('weight_kg', '65') }}" />
+        </div>
+
+        <!-- Recipient / Admin facility field -->
+        <div class="form-group full role-section" data-for="recipient admin">
+          <label for="hospital_name">Hospital / Blood Bank Name</label>
+          <input type="text" id="hospital_name" name="hospital_name" value="{{ form_data.get('hospital_name', '') }}" placeholder="e.g., St. Jude Medical Center" />
+        </div>
+
+        <!-- Admin invite code -->
+        <div class="form-group full role-section" data-for="admin">
+          <label for="admin_invite_code">Administrator Invite Code *</label>
+          <input type="password" id="admin_invite_code" name="admin_invite_code" placeholder="Default dev code: BLOODBRIDGE-ADMIN" />
+          <span class="muted">Controlled via ADMIN_INVITE_CODE environment variable.</span>
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password (min 6 chars) *</label>
+          <input type="password" id="password" name="password" minlength="6" required />
+        </div>
+        <div class="form-group">
+          <label for="confirm_password">Confirm Password *</label>
+          <input type="password" id="confirm_password" name="confirm_password" minlength="6" required />
+        </div>
+      </div>
+
+      <div id="pwMatchHint" class="muted mt-1"></div>
+
+      <button type="submit" class="btn btn-primary mt-2" style="width:100%;">Create BloodBridge Account</button>
+    </form>
+
+    <div class="muted mt-2" style="text-align:center;">
+      Already registered? <a href="{{ url_for('login') }}" style="color:var(--crimson);font-weight:700;">Sign in here</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    var roleInput = document.getElementById('roleInput');
+    var cards = document.querySelectorAll('.role-card');
+    var sections = document.querySelectorAll('.role-section');
+
+    function updateRoleUI(role) {
+      roleInput.value = role;
+      cards.forEach(function (card) {
+        card.classList.toggle('selected', card.getAttribute('data-role') === role);
+      });
+      sections.forEach(function (sec) {
+        var targets = (sec.getAttribute('data-for') || '').split(' ');
+        sec.style.display = targets.indexOf(role) !== -1 ? 'flex' : 'none';
+      });
+    }
+
+    cards.forEach(function (card) {
+      card.addEventListener('click', function () {
+        updateRoleUI(card.getAttribute('data-role'));
+      });
+    });
+
+    updateRoleUI(roleInput.value || 'donor');
+
+    var pw1 = document.getElementById('password');
+    var pw2 = document.getElementById('confirm_password');
+    var hint = document.getElementById('pwMatchHint');
+    function checkPwMatch() {
+      if (!pw2.value) {
+        hint.textContent = '';
+        return;
+      }
+      if (pw1.value === pw2.value) {
+        hint.textContent = 'Passwords match.';
+        hint.style.color = 'var(--emerald)';
+      } else {
+        hint.textContent = 'Passwords do not match yet.';
+        hint.style.color = 'var(--crimson)';
+      }
+    }
+    pw1.addEventListener('input', checkPwMatch);
+    pw2.addEventListener('input', checkPwMatch);
+  })();
+</script>
+{% endblock %}
